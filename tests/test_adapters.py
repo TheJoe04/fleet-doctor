@@ -3,12 +3,13 @@ import struct
 import sys
 import zlib
 from io import BytesIO
+from time import perf_counter
 
 import pytest
 from PIL import Image
 
 from fleet_doctor import adapters
-from fleet_doctor.adapters import AdbAdapter, Battery, ProbeFailure, Status, parse_battery
+from fleet_doctor.adapters import PNG_START, AdbAdapter, Battery, ProbeFailure, Status, parse_battery
 from fleet_doctor.monitor import validate_screenshot
 
 
@@ -118,3 +119,43 @@ def test_timeout_reaps_a_real_subprocess(monkeypatch):
         assert process.returncode is not None
 
     asyncio.run(scenario())
+
+
+def test_timeout_does_not_wait_for_a_grandchild_holding_the_output_pipe(tmp_path):
+    """ADB shims and a newly launched ADB server can outlive the client that we kill."""
+    ready = tmp_path / "ready"
+    script = (
+        "import pathlib, subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)'], stdout=sys.stdout, stderr=sys.stderr)\n"
+        "pathlib.Path(sys.argv[1]).touch()\n"
+        "time.sleep(30)\n"
+    )
+
+    async def scenario():
+        task = asyncio.create_task(adapters.run_command(sys.executable, "-c", script, str(ready)))
+        async with asyncio.timeout(5):
+            while not ready.exists():
+                await asyncio.sleep(0.01)
+        started = perf_counter()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert perf_counter() - started < 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (b"[Warning] Multiple displays were found\n" + PNG_START + b"data", PNG_START + b"data"),
+        (b"screencap: permission denied", b"screencap: permission denied"),
+        (b"x" * 5000 + PNG_START, b"x" * 5000 + PNG_START),
+    ],
+)
+def test_screenshot_skips_only_a_short_screencap_warning(monkeypatch, raw, expected):
+    async def run(*_argv):
+        return 0, raw, b""
+
+    monkeypatch.setattr(adapters, "run_command", run)
+    assert asyncio.run(AdbAdapter("adb").screenshot("foldable")) == expected

@@ -40,9 +40,10 @@ function render(fleet) {
   byId("simulation").hidden = !simulated;
 
   const totals = states.map((status) => {
-    const group = element("div", "");
-    const count = element("dd", fleet.devices.filter((device) => device.status === status).length);
-    count.dataset.status = status;
+    const number = fleet.devices.filter((device) => device.status === status).length;
+    const group = element("div", "", number ? "" : "zero");
+    const count = element("dd", number);
+    if (number) count.dataset.status = status;
     group.append(element("dt", nameOf(status)), count);
     return group;
   });
@@ -50,20 +51,20 @@ function render(fleet) {
 
   const rows = fleet.devices.map((device) => {
     const row = element("tr", "");
-    const id = element("th", device.id, "mono");
+    const id = element("th", device.id);
     id.scope = "row";
     const status = element("td", "");
     const label = element("span", nameOf(device.status), "status");
     label.dataset.status = device.status;
     status.append(label, element("small", device.detail, "detail"));
-    const battery = element("td", device.battery_percent === null ? "—" : `${device.battery_percent}%`);
+    const battery = element("td", device.battery_percent === null ? "—" : `${device.battery_percent}%`, "num");
     if (device.telemetry_note) battery.title = device.telemetry_note;
-    const checked = element("td", device.checked_at ? "" : "—");
+    const checked = element("td", device.checked_at ? "" : "—", "num");
     if (device.checked_at) checked.append(time(device.checked_at));
     row.append(
-      id, status, element("td", device.latency_ms === null ? "—" : `${device.latency_ms} ms`),
-      battery, element("td", device.temperature_c === null ? "—" : `${device.temperature_c.toFixed(1)} °C`),
-      element("td", device.screenshot_px?.join(" × ") ?? "—"), checked,
+      id, status, element("td", device.latency_ms === null ? "—" : `${device.latency_ms} ms`, "num"),
+      battery, element("td", device.temperature_c === null ? "—" : `${device.temperature_c.toFixed(1)} °C`, "num"),
+      element("td", device.screenshot_px?.join(" × ") ?? "—", "num"), checked,
     );
     return row;
   });
@@ -74,13 +75,18 @@ function render(fleet) {
     lastEventId = newest;
     const events = fleet.events.map((event) => {
       const item = element("li", "");
-      let change = "";
-      if (event.status) change = ` · ${nameOf(event.previous)} → ${nameOf(event.status)}`;
-      if (event.kind === "recovered") change += " · Recovery verified";
-      item.append(time(event.at), element("strong", event.device_id + change), element("span", event.detail, "detail"));
+      const message = element("span", "", "message");
+      if (event.status) {
+        const recovered = event.kind === "recovered" ? " · Recovery verified" : "";
+        const change = element("span", `${nameOf(event.previous)} → ${nameOf(event.status)}${recovered}`, "change");
+        change.dataset.status = event.status;
+        message.append(change, " ");
+      }
+      message.append(element("span", event.detail, "note"));
+      item.append(time(event.at), element("span", event.device_id, "device"), message);
       return item;
     });
-    byId("events").replaceChildren(...(events.length ? events : [element("li", "No events yet.")]));
+    byId("events").replaceChildren(...(events.length ? events : [element("li", "No events yet.", "empty")]));
   }
 
   if (simulated && !target.options.length) {
@@ -96,9 +102,11 @@ async function poll() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     render(await response.json());
     connection.hidden = true;
+    delete document.body.dataset.stale;
   } catch {
-    connection.textContent = "Fleet updates interrupted. Retrying…";
+    connection.textContent = "Fleet updates interrupted. Readings below are out of date. Retrying…";
     connection.hidden = false;
+    document.body.dataset.stale = "";
   } finally {
     setTimeout(poll, 1000);
   }

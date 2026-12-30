@@ -11,6 +11,8 @@ from typing import Protocol
 
 from PIL import Image
 
+PNG_START = bytes.fromhex("89504E47 0D0A1A0A")
+
 
 class Status(StrEnum):
     PENDING = "pending"
@@ -67,7 +69,10 @@ async def run_command(*argv: str, env: dict[str, str] | None = None) -> tuple[in
             process.kill()
         except ProcessLookupError:
             pass
-        await process.communicate()
+        # A child of the killed client (an ADB shim's real adb, or a new ADB server) can keep
+        # the pipes open. asyncio has no public way to close our ends, and wait() needs them closed.
+        process._transport.close()
+        await process.wait()
         raise
     return process.returncode, stdout, stderr
 
@@ -124,7 +129,10 @@ class AdbAdapter:
         raise ProbeFailure(Status.DEGRADED, "Unexpected ADB get-state response")
 
     async def screenshot(self, device_id: str) -> bytes:
-        return await self._adb(device_id, "exec-out", "screencap", "-p")
+        raw = await self._adb(device_id, "exec-out", "screencap", "-p")
+        # exec-out merges stderr, so a multi-display warning can precede the PNG.
+        start = raw.find(PNG_START, 0, 4096)
+        return raw[start:] if start > 0 else raw
 
     async def battery(self, device_id: str) -> Battery:
         return parse_battery(await self._adb(device_id, "shell", "dumpsys", "battery"))

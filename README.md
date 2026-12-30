@@ -39,14 +39,14 @@ $phoneHarness = (Get-Command phone-harness -ErrorAction Stop).Source
 
 ## Architecture and safety
 
-FastAPI owns an asyncio loop per configured device through its application lifespan. A fleet-wide semaphore limits in-flight probes to eight by default. Each device has a five-second gap after an ordinary attempt and each functional check has a two-second deadline. `--interval`, `--timeout`, and `--concurrency` tune those settings.
+FastAPI owns an asyncio loop per configured device through its application lifespan. A fleet-wide semaphore limits in-flight probes to eight by default. Each device has a five-second gap after an ordinary attempt and each functional check has a deadline of two seconds in simulation and ten seconds in ADB mode, where full-resolution captures over Wi-Fi can be slow. `--interval`, `--timeout`, and `--concurrency` tune those settings.
 
 1. **Transport.** `adb -s SERIAL get-state` identifies a ready, offline, or unauthorized target. An unexpected state or ADB error degrades the device. Device IDs are caller-supplied and fixed for the lifetime of an ADB run.
-2. **Functional check.** `adb -s SERIAL exec-out screencap -p` captures a PNG into memory. Pillow verifies the structure and decodes the pixel data under size limits. The displayed latency covers the transport check, screenshot capture, and validation. The service discards screenshot bytes after validation and returns only dimensions and timing.
+2. **Functional check.** `adb -s SERIAL exec-out screencap -p` captures a PNG into memory. A `screencap` warning ahead of the PNG, as on multi-display devices, is skipped. Pillow verifies the structure and decodes the pixel data under size limits. The displayed latency covers the transport check, screenshot capture, and validation. The service discards screenshot bytes after validation and returns only dimensions and timing.
 3. **Telemetry.** `adb -s SERIAL shell dumpsys battery` provides charge and battery temperature when available, with a separate deadline of at most one second. Missing or malformed readings appear as unavailable. If the telemetry command detects a newly offline or unauthorized target, that state takes precedence.
-4. **Recovery.** The first failed attempt updates health immediately. Each incident gets at most two extra read-only attempts, after 0.5 and 1 second. Unauthorized targets wait for ordinary polls, and exhausted incidents continue at ordinary cadence. A fresh passing transport and PNG check is required to record verified recovery and replenish the retry budget. Cancellation terminates and reaps the timed-out host-side ADB client.
+4. **Recovery.** The first failed attempt updates health immediately. Each incident gets at most two extra read-only attempts, after 0.5 and 1 second. Unauthorized targets wait for ordinary polls, and exhausted incidents continue at ordinary cadence. A fresh passing transport and PNG check is required to record verified recovery and replenish the retry budget. Cancellation terminates and reaps the timed-out host-side ADB client, and does not wait for any child process still holding its output pipes.
 
-These three read-only commands are the entire ADB device-operation set. Fleet Doctor has no commands for reboot, reset, unlock, screen wake, app launch, or user data changes. ADB may start its host server normally. If a cable or authorization needs attention, physical intervention remains with the operator and the monitor verifies the result on a later probe.
+These three read-only commands are the entire ADB device-operation set. Fleet Doctor has no commands for reboot, reset, unlock, screen wake, app launch, or user data changes. At startup in ADB mode, Fleet Doctor runs the host-side `adb start-server` once so that server launch time does not fail the first probes. If a cable or authorization needs attention, physical intervention remains with the operator and the monitor verifies the result on a later probe.
 
 The dashboard polls `GET /api/fleet` once a second and shows the current reading per device and the latest 160 events. `POST /api/simulation/{device_id}/fault` accepts `disconnect`, `timeout`, `malformed`, `unauthorized`, and `none` as the `fault` value. `none` schedules a fresh probe. Changes supersede any in-flight simulation result from the preceding scenario. The endpoint returns 403 in live ADB mode.
 
@@ -63,15 +63,16 @@ The upstream transport exposes `connect` and a `send` operation vocabulary. Core
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-- **26 tests passed on Windows with Python 3.12.4.** Coverage includes state transitions, timeout isolation, malformed PNG and telemetry responses, retry exhaustion, stale simulation results, subprocess cancellation, and HTTP requests against the running server.
+- **34 tests passed on Windows with Python 3.12.4.** Coverage includes state transitions, timeout isolation, malformed PNG and telemetry responses, retry exhaustion, stale simulation results, subprocess cancellation (including a surviving child process), ADB startup, and HTTP requests against the running server.
 - The CLI smoke run injected a disconnect and a screenshot timeout on separate devices, observed a healthy peer, and recorded two verified recovery events after clearing the faults.
 - `node --check fleet_doctor/static/app.js` passed. The live HTTP tests served the dashboard HTML, CSS, and JavaScript assets.
-- The ADB command tests used scripted replies. The Phone Harness config getter was exercised against the installed upstream checkout. Physical Android hardware was unavailable for this run.
+- The ADB command tests used scripted replies. A separate manual run drove ADB mode through a fake `adb.cmd` with one good, one multi-display, and one hung target. The Phone Harness config getter was exercised against the installed upstream checkout. Physical Android hardware was unavailable for this run.
 
 ## Limitations
 
 - The dashboard’s mode banner distinguishes synthetic devices and metrics from the live ADB adapter. Simulation faults and battery readings are fixed inputs, and latency is measured wall-clock probe duration.
 - A decodable screenshot confirms the capture path. It can contain a lock screen, a blank frame, or protected content. App workflows, touch input, and OCR are outside the probe’s scope.
+- Prefer the real `adb.exe` over a package-manager shim. After a timeout, a shim’s own child process can linger until its ADB call ends.
 - This is a single-process, localhost-only POC. State and the event timeline are in memory. The ADB fleet is a static allowlist, and Wi-Fi and USB entries for the same physical device appear as distinct targets.
 
 ## 90-second demo

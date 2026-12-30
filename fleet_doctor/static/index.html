@@ -4,47 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fleet Doctor</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <main>
     <header class="page-header">
-      <div>
-        <h1>Fleet Doctor</h1>
-        <p>Android fleet health</p>
-      </div>
+      <h1>Fleet Doctor</h1>
       <span id="mode" class="mode" role="status">Connecting</span>
     </header>
     <p id="connection" class="connection" role="status" hidden></p>
 
-    <section aria-labelledby="devices-title">
-      <div class="section-heading">
-        <h2 id="devices-title">Devices</h2>
-        <p id="cadence"></p>
-      </div>
-      <dl id="summary" class="summary" aria-label="Fleet status counts"></dl>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Device ID</th><th scope="col">Status</th><th scope="col">Probe latency</th>
-              <th scope="col">Battery</th><th scope="col">Battery temp.</th><th scope="col">Screenshot</th>
-              <th scope="col">Last check</th>
-            </tr>
-          </thead>
-          <tbody id="devices"><tr><td colspan="7">Waiting for fleet data…</td></tr></tbody>
-        </table>
-      </div>
-    </section>
+    <div class="layout">
+      <div>
+        <section aria-labelledby="devices-title">
+          <div class="section-heading">
+            <h2 id="devices-title">Devices</h2>
+            <p id="cadence"></p>
+          </div>
+          <dl id="summary" class="summary" aria-label="Fleet status counts"></dl>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col" class="col-id">Device ID</th><th scope="col" class="col-status">Status</th>
+                  <th scope="col" class="num">Probe latency</th><th scope="col" class="num">Battery</th>
+                  <th scope="col" class="num">Battery temp.</th><th scope="col" class="num">Screenshot</th>
+                  <th scope="col" class="num">Last check</th>
+                </tr>
+              </thead>
+              <tbody id="devices"><tr><td colspan="7">Waiting for fleet data…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
 
-    <div class="lower">
-      <section class="panel" aria-labelledby="events-title">
-        <h2 id="events-title">Event timeline</h2>
-        <ol id="events" class="events"><li>No events yet.</li></ol>
-      </section>
+        <section aria-labelledby="events-title">
+          <h2 id="events-title">Event timeline</h2>
+          <ol id="events" class="events" tabindex="0" aria-labelledby="events-title"><li class="empty">No events yet.</li></ol>
+        </section>
+      </div>
 
-      <section id="simulation" class="panel" aria-labelledby="simulation-title" hidden>
+      <section id="simulation" aria-labelledby="simulation-title" hidden>
         <h2 id="simulation-title">Simulated fault injection</h2>
         <form id="fault-form">
           <label for="target">Target device</label>

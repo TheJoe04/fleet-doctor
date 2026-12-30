@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import re
 import shutil
+import subprocess
 
 import uvicorn
 
@@ -12,6 +13,17 @@ from .app import create_app
 from .monitor import Monitor, Settings
 
 SERIAL = re.compile(r"[A-Za-z0-9\[][A-Za-z0-9_.:%\[\]-]{0,127}\Z")
+
+
+def start_adb_server(path: str) -> None:
+    """Launch the host ADB server up front so its startup time does not fail the first probes."""
+    try:
+        subprocess.run(
+            [path, "start-server"], check=True, timeout=20, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"Could not start the ADB server with {path!r}") from exc
 
 
 def main() -> None:
@@ -23,11 +35,12 @@ def main() -> None:
     executable.add_argument("--phone-harness", metavar="PATH", help="Read android.adb from the Phone Harness CLI at PATH")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--interval", type=float, default=5.0, metavar="SECONDS")
-    parser.add_argument("--timeout", type=float, default=2.0, metavar="SECONDS")
+    parser.add_argument("--timeout", type=float, metavar="SECONDS", help="Functional check deadline (default: 2 simulated, 10 ADB)")
     parser.add_argument("--concurrency", type=int, default=8, metavar="COUNT")
     args = parser.parse_args()
     try:
-        settings = Settings(interval=args.interval, timeout=args.timeout, concurrency=args.concurrency)
+        timeout = args.timeout if args.timeout is not None else (2.0 if args.mode == "simulation" else 10.0)
+        settings = Settings(interval=args.interval, timeout=timeout, concurrency=args.concurrency)
         if not 1 <= args.port <= 65535:
             raise ValueError("Port must be between 1 and 65535")
         if args.mode == "simulation":
@@ -45,6 +58,7 @@ def main() -> None:
             path = shutil.which(adb)
             if path is None:
                 raise ValueError(f"ADB executable not found: {adb!r}. Install Android platform-tools or pass --adb.")
+            start_adb_server(path)
             adapter = AdbAdapter(path)
         monitor = Monitor(adapter, device_ids, settings)
     except ValueError as exc:
